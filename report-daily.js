@@ -46,6 +46,16 @@ const COLS = [
 ];
 const BLK_LABEL = {ic:'Call', chat:'Chat', online:'線上 Online', busy:'忙碌 Busy', away:'離開 Away', offline:'離線 Offline', total:'合計'};
 
+// 「系統判斷」欄（report-autoreason.js 產生）：滑鼠移到格子上可看判斷依據
+const AUTO_REASON_TIP = 'Online Busy<7:20 或 Online Busy Away<9:00（有請假依時數下修）時，依 Status Log 與班表自動寫出原因；滑鼠移到格子上看判斷依據';
+function autoReasonCellHtml(r){
+  const rs = r._reason;
+  const esc = s=> String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  if(!rs) return '<td class="blk-reason"></td>';
+  const cls = /待確認/.test(rs.text) ? ' ar-check' : (rs.text ? ' ar-hit' : '');
+  return `<td class="blk-reason${cls}" title="${esc((rs.detail||[]).join('\n'))}">${esc(rs.text)}</td>`;
+}
+
 function renderTable(rows){
   const tbl = document.getElementById('report-table');
   let blkSeq = [], last=null;
@@ -59,6 +69,7 @@ function renderTable(rows){
     <th class="idcol id3" rowspan="2">日期</th>
     <th class="idcol id4" rowspan="2">Agent</th>`;
   blkSeq.forEach(b=> h1 += `<th class="blk-${b.blk}" colspan="${b.span}">${BLK_LABEL[b.blk]}</th>`);
+  h1 += `<th class="blk-reason" rowspan="2" title="${AUTO_REASON_TIP}">系統判斷</th>`;
   h1 += '</tr>';
   let h2 = '<tr>';
   COLS.forEach(c=> h2 += `<th class="blk-${c.blk}" title="${c.tip||''}">${c.l}</th>`);
@@ -83,6 +94,7 @@ function renderTable(rows){
       COLS.forEach(c=> body += r._sched
         ? ScheduleFill.cellHtml(r._sched, `blk-${c.blk}`)
         : `<td class="blk-${c.blk}">${r[c.k]}</td>`);
+      body += autoReasonCellHtml(r);
       body += '</tr>';
     }
     i = j;
@@ -114,6 +126,9 @@ document.getElementById('btn-generate').onclick = ()=>{
   const {rows, warnings} = computeReport();
   if(window.ScheduleFill){
     warnings.push(...ScheduleFill.annotate(rows, document.getElementById('report-date').value || ''));
+  }
+  if(window.AutoReason){
+    warnings.push(...AutoReason.annotate(rows, document.getElementById('report-date').value || ''));
   }
   lastRows = rows;
   renderTable(rows);
