@@ -211,12 +211,16 @@
       rows.forEach(r=>{
         if(r._sched){ r._reason = {text:'', detail:[`整列無資料，已補班表狀態：${r._sched.status}`]}; return; }
         let sched = null;
-        if(window.ScheduleFill){
+        if(window.ScheduleFill && typeof window.ScheduleFill.info !== 'function'){
+          schedReady = false; schedReason = 'schedule.js 是舊版（缺少 info 介面），請更新';
+        }
+        if(window.ScheduleFill && typeof window.ScheduleFill.info === 'function'){
           const info = window.ScheduleFill.info(r.name, r.email, date);
           if(info.ready) sched = info.rec;
           else{ schedReady = false; schedReason = info.reason; }
         }
-        r._reason = judge(r, segs[String(r.email||'').toLowerCase()], sched);
+        try{ r._reason = judge(r, segs[String(r.email||'').toLowerCase()], sched); }
+        catch(e){ r._reason = {text:'待確認(判斷出錯)', detail:[e.message]}; }
       });
       if(!schedReady)
         warns.push(`系統判斷：${schedReason}，一律以 09:00–18:00 計算、沒有考慮部分請假（請到③專員名單讀取 ${date} 班表後重新產出）`);
