@@ -54,6 +54,11 @@
     const m = String(u||'').match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
     return m ? m[1] : (/^[a-zA-Z0-9-_]{30,}$/.test(String(u||'').trim()) ? String(u).trim() : '');
   }
+  function colLetter(i){          // 0 → A、26 → AA
+    let s = ''; i++;
+    while(i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+    return s;
+  }
   function tabNameFor(dateStr){
     const [y, m] = dateStr.split('-').map(Number);
     return `${y}_${m}月班表`;
@@ -125,6 +130,22 @@
     if(enCol < 0) throw new Error(`分頁「${tab}」找不到「員工姓名(英文)」欄`);
     if(dateCol < 0) throw new Error(`分頁「${tab}」表頭找不到 ${dateStr.replace(/-/g,'/')} 這一天`);
 
+    // 3.5) 當日那一欄的「備註」（請假時段寫在備註，例如 病假4 → 9-13）
+    //      values 端點讀不到備註，另外用 spreadsheets.get + fields 只抓這一欄的 note；失敗不影響班表本身
+    const notes = [];
+    let noteErr = '';
+    try{
+      const L = colLetter(dateCol);
+      const rng = encodeURIComponent(`'${tab.replace(/'/g,"''")}'!${L}1:${L}${rows.length}`);
+      const g = await sheetsGet(`${sheetId}?ranges=${rng}&fields=${encodeURIComponent('sheets(data(startRow,rowData(values(note))))')}`);
+      const d = g.sheets?.[0]?.data?.[0];
+      const start = d?.startRow || 0;
+      (d?.rowData || []).forEach((rd, i)=>{
+        const n = rd?.values?.[0]?.note;
+        if(n) notes[start + i] = String(n).trim();
+      });
+    }catch(e){ noteErr = e.message; }
+
     // 4) 表頭以下每一列：英文姓名 → 當日狀態
     const byName = {}, byLetters = {};
     for(let r=headerEnd+1; r<rows.length; r++){
@@ -132,11 +153,11 @@
       const en = String(row[enCol]||'').trim();
       if(!en) continue;
       const rec = {en, zh: zhCol>=0 ? String(row[zhCol]||'').trim() : '', id: idCol>=0 ? String(row[idCol]||'').trim() : '',
-                   status: String(row[dateCol]||'').trim(), sheetRow: r+1};
+                   status: String(row[dateCol]||'').trim(), note: notes[r] || '', sheetRow: r+1};
       if(!byName[normName(en)]) byName[normName(en)] = rec;
       if(!byLetters[letters(en)]) byLetters[letters(en)] = rec;
     }
-    return {tab, dateStr, byName, byLetters, total:Object.keys(byName).length};
+    return {tab, dateStr, byName, byLetters, total:Object.keys(byName).length, noteErr};
   }
 
   /* ---------- 實際上線：該日有沒有 Status Log / IC / Chat ---------- */
@@ -198,8 +219,8 @@
       }else{
         const cls = classify(rec.status);
         tag.className = 'sc-tag ' + (cls === 'shift' ? '' : cls);
-        tag.textContent = rec.status || '（空白）';
-        cell.title = `班表第 ${rec.sheetRow} 列｜${rec.zh} ${rec.id}`.trim();
+        tag.textContent = (rec.status || '（空白）') + (rec.note ? `（${rec.note}）` : '');
+        cell.title = `班表第 ${rec.sheetRow} 列｜${rec.zh} ${rec.id}`.trim() + (rec.note ? `｜備註：${rec.note}` : '');
         if(act.covered && email){
           const online = act.active.has(email);
           if(cls === 'off' && online) warn = '班表休假但有上線紀錄';
@@ -230,7 +251,8 @@
       sc.busy = true; sc.msg = '讀取班表中…'; sc.msgType = ''; renderCard();
       sc.result = await fetchSchedule(sheetId, sc.date);
       sc.busy = false;
-      sc.msg = `✅ 已讀取「${sc.result.tab}」${sc.date.replace(/-/g,'/')}（班表 ${sc.result.total} 人）`;
+      sc.msg = `✅ 已讀取「${sc.result.tab}」${sc.date.replace(/-/g,'/')}（班表 ${sc.result.total} 人）` +
+        (sc.result.noteErr ? `｜⚠️ 備註（請假時段）讀取失敗：${sc.result.noteErr}` : '');
       sc.msgType = 'ok';
       applyToRoster();
     }catch(e){
@@ -299,6 +321,13 @@
   }
   window.ScheduleFill = {
     isBlankRow,
+    classify,
+    // 給系統判斷用：查某位專員當日班表（含備註）。ready=false 時 rec 一律 null
+    info(name, email, reportDate){
+      const chk = checkReady(reportDate);
+      if(!chk.ready) return {ready:false, reason:chk.reason, rec:null};
+      return {ready:true, rec: lookup(name, email)};
+    },
     // 在每個整列空白的 row 上掛 r._sched = {status, cls}，回傳要顯示的提醒文字陣列
     annotate(rows, reportDate){
       rows.forEach(r=>{ delete r._sched; });
