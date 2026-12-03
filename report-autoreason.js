@@ -139,7 +139,8 @@
     const leaveSec = leave ? leave.hours * 3600 : 0;
     const windowKnown = !leave || leave.ranges.length > 0;
     const meal = mealSlot(sched, leave);
-    const iv = workIntervals((leave ? leave.ranges : []).concat(meal ? [meal.range] : []));
+    const iv = workIntervals((leave ? leave.ranges : []).concat(meal ? [meal.range] : []));   // 決定應上線／應下線
+    const ivOff = workIntervals(leave ? leave.ranges : []);   // 判斷 IHS 異常離線：只排除請假，用餐中離線也算異常
     const expStart = iv.length ? iv[0][0] : DAY_START;
     const expEnd = iv.length ? iv[iv.length-1][1] : DAY_END;
     // 用餐落在應上班時段之外（例：上午請假 9-13、13-14 用餐、14:00 上線）→ Online Busy Away 本來就不會含這 1 小時用餐
@@ -183,7 +184,7 @@
         const offs = seq.filter(s=> s.sub === OFFLINE && s.end !== null && s.start > first.start && s.start < last.start);
         let offSec = 0;
         offs.forEach(s=>{
-          const o = overlap(s.start, s.end, iv);
+          const o = overlap(s.start, s.end, ivOff);
           if(o > 0){ offSec += o; detail.push(`離線 ${clock(s.start)}–${clock(s.end)}（${secToHMS(s.end - s.start)}）`); }
         });
         if(offSec > 0){ reasons.push('IHS異常離線'); explained += offSec; }
