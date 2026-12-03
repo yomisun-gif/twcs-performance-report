@@ -58,10 +58,12 @@ function ovColumnDefs(){
     {id:'offline_count', label:'離線(次數)', blk:'offline', get:r=>r.offlineCount, tip:'Sub Status＝offline 的筆數（排除跨日/EndTime=0後）'},
 
     {id:'total_a',       label:'Online Busy',      blk:'total', get:r=>r.totalA, tip:'網路電話+即時客服+雙渠道+電話+文書+話後+外撥'},
-    {id:'total_b',       label:'Online Busy Away', blk:'total', get:r=>r.totalB, tip:'Online Busy(totalA) 再加上：訓練+會議+輔導+轉單諮詢+休息+用餐+諮詢+其他'}
+    {id:'total_b',       label:'Online Busy Away', blk:'total', get:r=>r.totalB, tip:'Online Busy(totalA) 再加上：訓練+會議+輔導+轉單諮詢+休息+用餐+諮詢+其他'},
+
+    {id:'auto_reason',   label:'系統判斷', blk:'reason', get:r=> r._reason ? r._reason.text : '', tip:AUTO_REASON_TIP}
   ];
 }
-const OV_BLK_LABEL = {ic:'Call', chat:'Chat', callchat:'Call+Chat', online:'線上 Online', busy:'忙碌 Busy', away:'離開 Away', offline:'離線 Offline', total:'合計', blank:''};
+const OV_BLK_LABEL = {ic:'Call', chat:'Chat', callchat:'Call+Chat', online:'線上 Online', busy:'忙碌 Busy', away:'離開 Away', offline:'離線 Offline', total:'合計', reason:'系統判斷', blank:''};
 
 let ovColDefsMap = {};
 ovColumnDefs().forEach(c=> ovColDefsMap[c.id] = c);
@@ -145,6 +147,10 @@ function ovRenderTable(rows){
         if(!col) return;
         const isToggledBlank = ovBlankSet.has(colId);
         // 整列空白：非空白欄都填班表狀態
+        if(col.blk === 'reason'){
+          bodyHtml += isToggledBlank ? '<td class="blk-reason"></td>' : autoReasonCellHtml(r);
+          return;
+        }
         if(r._sched && col.blk !== 'blank' && !isToggledBlank){
           bodyHtml += ScheduleFill.cellHtml(r._sched, `blk-${col.blk}`);
           return;
@@ -246,6 +252,7 @@ function ovGenerate(){
     const {rows} = computeReport();
     const schedWarn = window.ScheduleFill
       ? ScheduleFill.annotate(rows, document.getElementById('report-date').value || '') : [];
+    if(window.AutoReason) schedWarn.push(...AutoReason.annotate(rows, document.getElementById('report-date').value || ''));
     ovRenderTable(rows);
     const filled = rows.filter(r=> r._sched).length;
     statusEl.textContent = `已產出 ${rows.length} 位專員資料` + (filled ? `，${filled} 位整列空白已補班表狀態` : '') +
@@ -267,13 +274,17 @@ document.getElementById('btn-export-overview-xlsx').onclick = ()=>{
   if(!ovLastRows){ alert('請先切到「產能總覽」分頁產生資料，才會有資料可以匯出。'); return; }
   const dateStr = document.getElementById('report-date').value || new Date().toISOString().slice(0,10);
 
-  const header1 = ['組別','Batch','日期','Agent'].concat(ovColumnOrder.map(id=> OV_BLK_LABEL[ovColDefsMap[id].blk]));
-  const header2 = ['','','',''].concat(ovColumnOrder.map(id=> ovColDefsMap[id].label));
+  // 第一階段：「系統判斷」預設不放進主表（貼回表單時會蓋到原本的公式欄），勾選才放
+  const withReason = !!document.getElementById('ov-export-reason')?.checked;
+  const exportOrder = ovColumnOrder.filter(id=> withReason || ovColDefsMap[id].blk !== 'reason');
+  const header1 = ['組別','Batch','日期','Agent'].concat(exportOrder.map(id=> OV_BLK_LABEL[ovColDefsMap[id].blk]));
+  const header2 = ['','','',''].concat(exportOrder.map(id=> ovColDefsMap[id].label));
   const data = [header1, header2];
   ovLastRows.forEach(r=>{
-    const rowVals = ovColumnOrder.map(id=>{
+    const rowVals = exportOrder.map(id=>{
       const col = ovColDefsMap[id];
       if(col.blk === 'blank' || ovBlankSet.has(id)) return '';
+      if(col.blk === 'reason') return col.get(r);
       if(r._sched) return r._sched.status; // 整列空白：填班表狀態
       return col.get(r);
     });
@@ -282,7 +293,25 @@ document.getElementById('btn-export-overview-xlsx').onclick = ()=>{
   const ws = XLSX.utils.aoa_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '產能總覽');
+  // 另一張工作表：系統判斷＋判斷依據，方便對照公式結果
+  if(ovLastRows.some(r=> r._reason)){
+    const rs = [['組別','Agent','系統判斷','判斷依據']].concat(ovLastRows.map(r=>
+      [r.manager, r.name, r._reason ? r._reason.text : '', r._reason ? (r._reason.detail||[]).join('；') : '']));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rs), '系統判斷');
+  }
   XLSX.writeFile(wb, `產能總覽_${dateStr}.xlsx`);
+};
+
+// 複製「系統判斷」整欄（依目前列順序、一列一格），直接貼到表單公式欄旁邊對照
+document.getElementById('btn-copy-autoreason').onclick = async ()=>{
+  const st = document.getElementById('overview-status');
+  if(!ovLastRows){ alert('請先產出產能總覽'); return; }
+  const text = ovLastRows.map(r=> r._reason ? r._reason.text : '').join('\n');
+  try{
+    await navigator.clipboard.writeText(text);
+    const n = ovLastRows.filter(r=> r._reason && r._reason.text).length;
+    st.textContent = `已複製「系統判斷」${ovLastRows.length} 列（其中 ${n} 列有內容），可貼到表單公式欄旁的空白欄對照`;
+  }catch(e){ alert('複製失敗：' + e.message); }
 };
 
 /* ============ 標準檢視 / 產能總覽 子分頁切換 ============ */
