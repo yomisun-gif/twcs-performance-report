@@ -59,6 +59,20 @@
     return {hours, ranges, full:false};
   }
 
+  // 用餐班別代碼（班表格子或備註）→ 用餐時段
+  const MEAL_CODES = {
+    A2:[11*3600+1800, 12*3600+1800], A4:[12*3600+1800, 13*3600+1800], A6:[13*3600+1800, 14*3600+1800],
+    A8:[14*3600+1800, 15*3600+1800], A10:[15*3600+1800, 16*3600+1800]
+  };
+  function mealSlot(sched, leave){
+    const m = `${sched ? sched.status : ''} ${sched ? sched.note : ''}`.toUpperCase().match(/A(10|2|4|6|8)(?!\d)/);
+    if(m) return {range: MEAL_CODES['A' + m[1]], src:'A' + m[1]};
+    // 沒有代碼：上午請假（請到 13:00）→ 13:00–14:00 視為用餐，14:00 才算應上線
+    if(leave && leave.ranges.some(([a, b])=> a === DAY_START && b === 13*3600))
+      return {range:[13*3600, 14*3600], src:'上午請假預設'};
+    return null;
+  }
+
   // 09:00–18:00 扣掉請假時段 → 應上班的區間
   function workIntervals(ranges){
     let iv = [[DAY_START, DAY_END]];
@@ -109,6 +123,13 @@
     return `訓練:(${pad(wed.getMonth()+1)}${pad(wed.getDate())}公告)`;
   }
 
+  // 病假4 + [[9h,13h]] → 病假4(9-13)；備註沒有時段就只寫假別
+  function leaveTag(status, leave){
+    const hm = s=>{ const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return m ? `${h}:${pad(m)}` : `${h}`; };
+    const rg = leave.ranges.map(([a, b])=> `${hm(a)}-${hm(b)}`).join('、');
+    return rg ? `${String(status).trim()}(${rg})` : String(status).trim();
+  }
+
   /* ---------- 單一專員 ---------- */
   function judge(row, seq, sched){
     const detail = [];
@@ -117,22 +138,30 @@
 
     const leaveSec = leave ? leave.hours * 3600 : 0;
     const windowKnown = !leave || leave.ranges.length > 0;
-    const iv = workIntervals(leave ? leave.ranges : []);
+    const meal = mealSlot(sched, leave);
+    const iv = workIntervals((leave ? leave.ranges : []).concat(meal ? [meal.range] : []));
     const expStart = iv.length ? iv[0][0] : DAY_START;
     const expEnd = iv.length ? iv[iv.length-1][1] : DAY_END;
-    const needA = Math.max(0, NEED_A - leaveSec), needB = Math.max(0, NEED_B - leaveSec);
+    // 用餐落在應上班時段之外（例：上午請假 9-13、13-14 用餐、14:00 上線）→ Online Busy Away 本來就不會含這 1 小時用餐
+    const mealOutside = meal && (meal.range[1] <= expStart || meal.range[0] >= expEnd);
+    const needA = Math.max(0, NEED_A - leaveSec);
+    const needB = Math.max(0, NEED_B - leaveSec - (mealOutside ? meal.range[1] - meal.range[0] : 0));
 
     const totalA = hmsToSec(row.totalA), totalB = hmsToSec(row.totalB);
-    const shortA = totalA < needA, shortB = totalB < needB;
+    // 觸發條件跟表單公式一致（7:20 / 9:00，不扣請假）；請假本身就是一個原因，其餘原因以扣掉請假後的門檻對帳
+    const shortA = totalA < NEED_A, shortB = totalB < NEED_B;
+    const shortBAdj = totalB < needB;
 
     if(sched) detail.push(`班表：${sched.status || '（空白）'}${sched.note ? `（備註 ${sched.note}）` : ''}`);
+    if(meal) detail.push(`用餐 ${clock(meal.range[0]).slice(0,5)}–${clock(meal.range[1]).slice(0,5)}（${meal.src}）`);
     if(leave) detail.push(windowKnown
       ? `請假 ${leave.hours}H，應上班 ${iv.map(([a, b])=> clock(a).slice(0,5)+'–'+clock(b).slice(0,5)).join('、')}`
       : `請假 ${leave.hours}H，但班表備註沒有時段，無法判斷晚上線／早退／離線`);
-    detail.push(`Online Busy ${row.totalA}（門檻 ${secToHMS(needA)}）${shortA ? '❌' : '✅'}`);
-    detail.push(`Online Busy Away ${row.totalB}（門檻 ${secToHMS(needB)}）${shortB ? '❌' : '✅'}`);
+    detail.push(`Online Busy ${row.totalA}（門檻 7:20:00${leave ? `，扣請假後 ${secToHMS(needA)}` : ''}）${shortA ? '❌' : '✅'}`);
+    detail.push(`Online Busy Away ${row.totalB}（門檻 9:00:00${leave ? `，扣請假後 ${secToHMS(needB)}` : ''}）${shortB ? '❌' : '✅'}`);
 
     const reasons = [], extra = [];
+    if(leave) reasons.push(leaveTag(sched.status, leave));
     let explained = 0;
     const online = (seq || []).filter(s=> s.sub !== OFFLINE);
 
@@ -172,9 +201,9 @@
     }
 
     // 休息／用餐超時（影響 Online Busy）
-    const brk = hmsToSec(row.awayBreak), meal = hmsToSec(row.awayMeal);
+    const brk = hmsToSec(row.awayBreak), mealSec = hmsToSec(row.awayMeal);
     if(brk > BREAK_LIMIT) reasons.push(`休息超時(+${secToHMS(brk - BREAK_LIMIT)})`);
-    if(meal > MEAL_LIMIT) reasons.push(`用餐超時(+${secToHMS(meal - MEAL_LIMIT)})`);
+    if(mealSec > MEAL_LIMIT) reasons.push(`用餐超時(+${secToHMS(mealSec - MEAL_LIMIT)})`);
     // 沿用表單公式：外撥／訓練／諮詢（轉單諮詢 busy with escalation）
     if(hmsToSec(row.busyOut) > 0) reasons.push(`外撥*${row.busyOutCount || 0}`);
     if(hmsToSec(row.busyTrain) > 0) reasons.push(trainingTag());
@@ -183,13 +212,13 @@
     let text = '';
     if(shortA || shortB){
       // 對帳：Online Busy Away 差多少，扣掉晚上線＋離線＋早退後還剩多少說不出原因
-      if(shortB && windowKnown && online.length){
+      if(shortBAdj && windowKnown && online.length){
         const residual = needB - totalB - explained;
         detail.push(`Online Busy Away 短少 ${secToHMS(needB - totalB)}，已知原因合計 ${secToHMS(explained)}` +
           (residual > GRACE ? `，仍有 ${secToHMS(residual)} 無法解釋` : ''));
         if(residual > GRACE) reasons.push('待確認');
       }
-      if(!windowKnown && !reasons.includes('待確認')) reasons.push('待確認');
+      if(!windowKnown && shortBAdj && !reasons.includes('待確認')) reasons.push('待確認');
       if(!reasons.length) reasons.push('待確認');
       text = 'Online不滿-' + reasons.join('+');
     }
