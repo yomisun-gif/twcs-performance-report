@@ -134,6 +134,11 @@
   .blk-offline{background:var(--offline-color);}
   .blk-total{background:var(--total-color);font-weight:700;color:var(--primary-dark);}
   .blk-callchat{background:var(--busy-color);}
+  .blk-reason{background:var(--surface);text-align:left;white-space:nowrap;min-width:140px;}
+  td.blk-reason.ar-hit{color:#B42318;font-weight:600;}
+  td.blk-reason.ar-check{color:#B45309;font-weight:600;}
+  html.dark td.blk-reason.ar-hit{color:#FF9B9B;} html.dark td.blk-reason.ar-check{color:#F5C96B;}
+  table.report thead tr:nth-child(1) th.blk-reason{border-left:3px solid var(--border);}
   table.report thead tr:nth-child(1) th.blk-callchat{border-left:3px solid var(--busy-border);}
   .ov-col-header{cursor:grab;position:relative;padding:4px 4px 3px;min-width:52px;vertical-align:top;}
   .ov-col-header .ov-drag-grip{display:none;}
@@ -461,6 +466,8 @@
       <div class="toolbar">
         <button class="secondary" id="btn-reset-overview-order">↺ 還原原始順序</button>
         <button class="secondary" id="btn-export-overview-xlsx">匯出 Excel（依目前順序）</button>
+        <label style="font-size:12px;display:flex;align-items:center;gap:4px;" title="第一階段建議不勾：避免貼回表單時蓋到原本的公式欄。不勾時「系統判斷」會放在另一張工作表"><input type="checkbox" id="ov-export-reason"> 主表含系統判斷欄</label>
+        <button class="secondary" id="btn-copy-autoreason" title="依目前列順序複製整欄，貼到表單公式欄旁邊對照">📋 複製系統判斷欄</button>
         <span class="badge" id="overview-status"></span>
       </div>
     </div>
@@ -714,6 +721,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="drive-store.js"></script>
 <script src="schedule.js"></script>
+<script src="report-autoreason.js"></script>
 <script src="announcement.js"></script>
 <script src="report-daily.js"></script>
 <script src="report-overview.js"></script>
