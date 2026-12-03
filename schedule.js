@@ -180,6 +180,11 @@
     return {active, covered};
   }
 
+  // 部分請假（病假4、事假1…，時數 < 8）：當天本來就會有上線紀錄，不算異常
+  function isPartialLeave(status){
+    const m = String(status||'').match(/(\d+(?:\.\d+)?)/);
+    return OFF_RE.test(status||'') && !!m && parseFloat(m[1]) < 8;
+  }
   function classify(status){
     if(!status) return 'none';
     if(OFF_RE.test(status)) return 'off';
@@ -223,7 +228,7 @@
         cell.title = `班表第 ${rec.sheetRow} 列｜${rec.zh} ${rec.id}`.trim() + (rec.note ? `｜備註：${rec.note}` : '');
         if(act.covered && email){
           const online = act.active.has(email);
-          if(cls === 'off' && online) warn = '班表休假但有上線紀錄';
+          if(cls === 'off' && online && !isPartialLeave(rec.status)) warn = '班表休假但有上線紀錄';
           else if(cls === 'shift' && !online) warn = '有班但無上線紀錄';
         }
       }
