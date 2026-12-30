@@ -482,7 +482,7 @@
     </div>
     <div id="sl-view-jump" style="display:none;"></div>
     <div id="sl-view-filter">
-    <p class="hint">用來核對 Status Log 原始資料。輸入專員 Email 或選 Sub Status（可各自單獨用，也可以一起篩），只列出 Sub Status / Status Start Time / Status End Time 三欄，並標示這筆資料這次計算「有沒有被納入」——綠色代表有計入，紅色代表被排除（跨日或 End Time=0）。「計算狀態」欄可手動勾選/取消，覆寫自動判斷（✋ 標示），會套用到所有報表，並記住設定；按 ↺ 還原單筆。</p>
+    <p class="hint">用來核對 Status Log 原始資料。輸入專員 Email 或選 Sub Status（可各自單獨用，也可以一起篩），只列出 Sub Status / Status Start Time / Status End Time 三欄，並標示這筆資料這次計算「有沒有被納入」——綠色代表有計入，紅色代表被排除（跨日、End Time=0，或 Start Time 晚於 18:00:00）。「計算狀態」欄可手動勾選/取消，覆寫自動判斷（✋ 標示），會套用到所有報表，並記住設定；按 ↺ 還原單筆。</p>
     <div class="toolbar">
       <input type="text" id="statuslog-filter-email" placeholder="輸入專員 Email 或姓名（留空=全部人）" style="width:280px;" list="statuslog-agent-suggestions">
       <datalist id="statuslog-agent-suggestions"></datalist>

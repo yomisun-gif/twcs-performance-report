@@ -698,6 +698,9 @@ function classifyStatusRow(row, stMap){
   };
 }
 
+// 下班時間：狀態「開始時間」晚於 18:00:00 的不計入（剛好 18:00:00 仍計入）。
+// 18:00 前開始、18:00 後才結束的那筆是當天最後一筆，照舊整筆計入。
+const SHIFT_END_SEC = 18 * 3600;
 function classifyStatusRowAuto(row, stMap){
   const sub = String(row[stMap.sub_status]||'').toLowerCase().trim();
   let code = SUBMAP[sub];
@@ -715,6 +718,10 @@ function classifyStatusRowAuto(row, stMap){
 
   const sd = dateOnly(startV), ed = dateOnly(endV);
   if(sd && ed && sd !== ed) return {included:false, code, reason:'跨日資料'};
+
+  const startDate = toDate(startV);
+  if(startDate && startDate.getHours()*3600 + startDate.getMinutes()*60 + startDate.getSeconds() > SHIFT_END_SEC)
+    return {included:false, code, reason:'18:00 後開始'};
 
   return {included:true, code, reason:''};
 }

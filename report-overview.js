@@ -55,7 +55,7 @@ function ovColumnDefs(){
     {id:'away_personal', label:'其他',     blk:'away', get:r=>r.awayPersonal, tip:'Sub Status＝away for personal break 的總秒數'},
 
     {id:'offline_time',  label:'離線(時間)', blk:'offline', get:r=>r.offlineTime, tip:'Sub Status＝offline 的總秒數'},
-    {id:'offline_count', label:'離線(次數)', blk:'offline', get:r=>r.offlineCount, tip:'Sub Status＝offline 的筆數（排除跨日/EndTime=0後）'},
+    {id:'offline_count', label:'離線(次數)', blk:'offline', get:r=>r.offlineCount, tip:'Sub Status＝offline 的筆數（排除跨日/EndTime=0/18:00後開始）'},
 
     {id:'total_a',       label:'Online Busy',      blk:'total', get:r=>r.totalA, tip:'網路電話+即時客服+雙渠道+電話+文書+話後+外撥'},
     {id:'total_b',       label:'Online Busy Away', blk:'total', get:r=>r.totalB, tip:'Online Busy(totalA) 再加上：訓練+會議+輔導+轉單諮詢+休息+用餐+諮詢+其他'},

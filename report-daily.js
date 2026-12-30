@@ -39,7 +39,7 @@ const COLS = [
   {k:'awayPersonal',l:'其他',blk:'away',tip:'Sub Status=「away for personal break」 的總秒數'},
 
   {k:'offlineTime',l:'離線(時間)',blk:'offline',tip:'Sub Status=「offline」 的總秒數'},
-  {k:'offlineCount',l:'離線(次數)',blk:'offline',tip:'Sub Status=「offline」 的筆數（排除跨日/EndTime=0後）'},
+  {k:'offlineCount',l:'離線(次數)',blk:'offline',tip:'Sub Status=「offline」 的筆數（排除跨日/EndTime=0/18:00後開始）'},
 
   {k:'totalA',l:'Online Busy',blk:'total',tip:'網路電話+即時客服+雙渠道+電話+文書+話後+外撥'},
   {k:'totalB',l:'Online Busy Away',blk:'total',tip:'Online Busy(totalA) 再加上：訓練+會議+輔導+轉單諮詢+休息+用餐+諮詢+其他'}
