@@ -12,6 +12,9 @@
   const URL_KEY = 'schedule_sheet_url';
   const HEADER_ROWS = 6;          // 表頭（日期列、姓名欄標題）只會出現在前幾列
   const OFF_RE = /休|假/;         // 休、病假8、特休8、(季)特休8、理假8…
+  const NEW_SHIFT_RE = /^new\s*a\s*\d+/i;          // NewA2／4／6／8… → BBT
+  const HALF_RE = /[休假]\s*4(?![\d.])/;           // 病假4、特休4、(季)特休4… → 半天
+  const AUTO_HALF_KEY = 'schedule_auto_half';     // 由班表自動勾「半天」的 email（隔天才知道哪些可以自動取消）
   const SPECIAL_RE = /支援|回訓|訓|RP|會議/i;
 
   const sc = { url:'', date:'', busy:false, msg:'', msgType:'', result:null, autoTried:{} };
@@ -199,6 +202,49 @@
     return r.byName[normName(name)] || r.byLetters[letters(name)] || null;
   }
 
+  // 讀完班表後自動勾選：NewA? → BBT、病假4 等 → 半天。
+  // 只在讀取班表當下執行一次，之後手動改的勾選不會被蓋掉（重新讀取才會再套用）。
+  // 半天是逐日的：之前由這裡自動勾的，當天班表不是半天就自動取消；手動勾的不動，只提醒。
+  async function autoCheckRoster(){
+    let autoHalf = [];
+    try{ autoHalf = JSON.parse(await storageGet(AUTO_HALF_KEY)) || []; }catch(e){}
+    const auto = new Set(autoHalf);
+    const patch = {}, bbtOn = [], halfOn = [], halfOff = [];
+    document.querySelectorAll('#roster-blocks .agent-tbody tr').forEach(tr=>{
+      const name = tr.querySelector('.ag-name').value.trim();
+      const email = tr.querySelector('.ag-email').value.trim().toLowerCase();
+      const rec = email ? lookup(name, email) : null;
+      if(!rec || !rec.status) return;
+      const bbt = tr.querySelector('.ag-bbt'), half = tr.querySelector('.ag-half');
+      const set = (cb, val, key, list)=>{
+        cb.checked = val;
+        (patch[email] = patch[email] || {})[key] = val;
+        if(!list.includes(name)) list.push(name);
+      };
+      if(NEW_SHIFT_RE.test(rec.status) && !bbt.checked) set(bbt, true, 'bbt', bbtOn);
+      if(HALF_RE.test(rec.status)){
+        if(!half.checked){ set(half, true, 'halfDay', halfOn); auto.add(email); }
+      }else if(auto.has(email)){
+        if(half.checked) set(half, false, 'halfDay', halfOff);
+        auto.delete(email);
+      }
+    });
+    if(Object.keys(patch).length){
+      // 直接生效並存檔，但只更新這兩個勾選，不會連帶存下其他還沒按儲存的修改
+      const apply = a=> Object.assign(a, patch[String(a.email||'').toLowerCase()]);
+      state.roster.forEach(apply);
+      let blocks = null;
+      try{ blocks = JSON.parse(await storageGet('roster_blocks')); }catch(e){}
+      if(Array.isArray(blocks)){
+        blocks.forEach(b=> (b.agents||[]).forEach(apply));
+        await storageSet('roster_blocks', JSON.stringify(blocks));
+      }
+    }
+    await storageSet(AUTO_HALF_KEY, JSON.stringify([...auto]));
+    const part = (label, l)=> l.length ? [`${label} ${l.length} 位（${l.join('、')}）`] : [];
+    return [...part('已勾 BBT', bbtOn), ...part('已勾半天', halfOn), ...part('已取消半天', halfOff)].join('；');
+  }
+
   function applyToRoster(){
     const head = document.querySelectorAll('#roster-blocks .ag-sched-head');
     const headText = sc.result ? `班表 ${sc.result.dateStr.slice(5).replace('-','/')}` : '班表';
@@ -231,6 +277,14 @@
           if(cls === 'off' && online && !isPartialLeave(rec.status)) warn = '班表休假但有上線紀錄';
           else if(cls === 'shift' && !online) warn = '有班但無上線紀錄';
         }
+        // 勾選與班表不一致 → 只提醒
+        const isNew = NEW_SHIFT_RE.test(rec.status), isHalf = HALF_RE.test(rec.status);
+        const bbt = tr.querySelector('.ag-bbt').checked, half = tr.querySelector('.ag-half').checked;
+        const who = `${name||email}：班表「${rec.status}」`;
+        if(isNew && !bbt) issues.push(`${who}，但沒勾 BBT`);
+        else if(bbt && cls === 'shift' && !isNew) issues.push(`${who}，但有勾 BBT`);
+        if(isHalf && !half) issues.push(`${who}，但沒勾半天`);
+        else if(half && rec.status && !isHalf) issues.push(`${who}，但有勾半天`);
       }
       cell.appendChild(tag);
       if(warn){
@@ -255,8 +309,10 @@
       else if(!window.DriveAuth?.readToken()) return;          // 自動模式：沒有有效 token 就不打擾
       sc.busy = true; sc.msg = '讀取班表中…'; sc.msgType = ''; renderCard();
       sc.result = await fetchSchedule(sheetId, sc.date);
+      const autoMsg = await autoCheckRoster();
       sc.busy = false;
       sc.msg = `✅ 已讀取「${sc.result.tab}」${sc.date.replace(/-/g,'/')}（班表 ${sc.result.total} 人）` +
+        (autoMsg ? `｜自動勾選並儲存：${autoMsg}` : '') +
         (sc.result.noteErr ? `｜⚠️ 備註（請假時段）讀取失敗：${sc.result.noteErr}` : '');
       sc.msgType = 'ok';
       applyToRoster();
@@ -284,7 +340,7 @@
         </div>
         <div class="sc-msg" id="sc-msg"></div>
         <div class="sc-issues" id="sc-issues"></div>
-        <div class="sc-legend">分頁依日期自動選擇（例：2026_10月班表），用「員工姓名(英文)」對應名單姓名。已載入明細時會比對當日上線紀錄。<span class="sc-tag off" style="padding:0 5px;border-radius:4px;">休／假</span>　<span class="sc-tag special" style="padding:0 5px;border-radius:4px;">支援／回訓</span></div>`;
+        <div class="sc-legend">分頁依日期自動選擇（例：2026_10月班表），用「員工姓名(英文)」對應名單姓名。已載入明細時會比對當日上線紀錄。讀取後自動勾選：NewA 班別 → BBT、請假 4 小時（例：病假4）→ 半天。<span class="sc-tag off" style="padding:0 5px;border-radius:4px;">休／假</span>　<span class="sc-tag special" style="padding:0 5px;border-radius:4px;">支援／回訓</span></div>`;
       card.querySelector('#sc-url').addEventListener('change', async e=>{
         sc.url = e.target.value.trim();
         await storageSet(URL_KEY, sc.url);
@@ -314,7 +370,6 @@
   /* ---------- 給日報表用：整列改填班表狀態 ----------
      1) 整列空白（只有 -、0、0:00:00）的專員
      2) 班表為 NewA2／NewA4／NewA6／NewA8…的專員，即使有資料也整列改填 */
-  const NEW_SHIFT_RE = /^new\s*a\s*\d+/i;
   const ID_KEYS = new Set(['email','name','batch','manager']);
   const EMPTY_VALS = new Set(['', '-', '0', '0:00:00', '00:00:00']);
   function isBlankRow(row){
@@ -373,7 +428,7 @@
     requestAnimationFrame(()=>{ pending = false; applyToRoster(); });
   }).observe(document.getElementById('roster-blocks'), {childList:true, subtree:true});
   document.getElementById('roster-blocks').addEventListener('change', e=>{
-    if(sc.result && e.target.matches('.ag-name,.ag-email')) applyToRoster();
+    if(sc.result && e.target.matches('.ag-name,.ag-email,.ag-bbt,.ag-half,.ag-selectall')) applyToRoster();
   });
 
   // 換了明細資料 → 重新比對上線紀錄；日期仍是自動帶入時一起更新
