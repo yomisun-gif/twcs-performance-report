@@ -239,7 +239,7 @@
       const segs = buildSegments(date);
       let schedReady = !!window.ScheduleFill, schedReason = '尚未讀取班表';
       rows.forEach(r=>{
-        if(r._sched){ r._reason = {text:'', detail:[`整列無資料，已補班表狀態：${r._sched.status}`]}; return; }
+        if(r._sched){ r._reason = {text:'', detail:[`${r._sched.why === 'new' ? '班表為 NewA 班別，整列改填' : '整列無資料，已補'}班表狀態：${r._sched.status}`]}; return; }
         let sched = null;
         if(window.ScheduleFill && typeof window.ScheduleFill.info !== 'function'){
           schedReady = false; schedReason = 'schedule.js 是舊版（缺少 info 介面），請更新';
