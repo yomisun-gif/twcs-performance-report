@@ -146,7 +146,7 @@ function ovRenderTable(rows){
         const col = ovColDefsMap[colId];
         if(!col) return;
         const isToggledBlank = ovBlankSet.has(colId);
-        // 整列空白：非空白欄都填班表狀態
+        // 整列空白／NewA 班別：非空白欄都填班表狀態
         if(col.blk === 'reason'){
           bodyHtml += isToggledBlank ? '<td class="blk-reason"></td>' : autoReasonCellHtml(r);
           return;
@@ -254,8 +254,10 @@ function ovGenerate(){
       ? ScheduleFill.annotate(rows, document.getElementById('report-date').value || '') : [];
     if(window.AutoReason) schedWarn.push(...AutoReason.annotate(rows, document.getElementById('report-date').value || ''));
     ovRenderTable(rows);
-    const filled = rows.filter(r=> r._sched).length;
+    const filledNew = rows.filter(r=> r._sched && r._sched.why === 'new').length;
+    const filled = rows.filter(r=> r._sched).length - filledNew;
     statusEl.textContent = `已產出 ${rows.length} 位專員資料` + (filled ? `，${filled} 位整列空白已補班表狀態` : '') +
+      (filledNew ? `，${filledNew} 位 NewA 班別整列改填班表狀態` : '') +
       '（表頭可拖曳排序，👁切換空白，➕插入空白欄，🗑移除該欄）' + (schedWarn.length ? '｜⚠️ ' + schedWarn.join('；') : '');
     window.__overviewStale = false;
   }catch(err){
@@ -285,7 +287,7 @@ document.getElementById('btn-export-overview-xlsx').onclick = ()=>{
       const col = ovColDefsMap[id];
       if(col.blk === 'blank' || ovBlankSet.has(id)) return '';
       if(col.blk === 'reason') return col.get(r);
-      if(r._sched) return r._sched.status; // 整列空白：填班表狀態
+      if(r._sched) return r._sched.status; // 整列空白／NewA 班別：填班表狀態
       return col.get(r);
     });
     data.push([r.manager, r.batch || '-', dateStr, r.name].concat(rowVals));
