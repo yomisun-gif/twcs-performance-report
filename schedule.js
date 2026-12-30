@@ -311,7 +311,10 @@
     }
   }
 
-  /* ---------- 給日報表用：整列空白（只有 -、0、0:00:00）的專員補上班表狀態 ---------- */
+  /* ---------- 給日報表用：整列改填班表狀態 ----------
+     1) 整列空白（只有 -、0、0:00:00）的專員
+     2) 班表為 NewA2／NewA4／NewA6／NewA8…的專員，即使有資料也整列改填 */
+  const NEW_SHIFT_RE = /^new\s*a\s*\d+/i;
   const ID_KEYS = new Set(['email','name','batch','manager']);
   const EMPTY_VALS = new Set(['', '-', '0', '0:00:00', '00:00:00']);
   function isBlankRow(row){
@@ -333,25 +336,30 @@
       if(!chk.ready) return {ready:false, reason:chk.reason, rec:null};
       return {ready:true, rec: lookup(name, email)};
     },
-    // 在每個整列空白的 row 上掛 r._sched = {status, cls}，回傳要顯示的提醒文字陣列
+    // 在「整列空白」或「班表為 NewA?」的 row 上掛 r._sched = {status, cls, why}，回傳要顯示的提醒文字陣列
+    // why：'blank' 整列無資料／'new' 班表為 NewA?（有資料也覆蓋）
     annotate(rows, reportDate){
       rows.forEach(r=>{ delete r._sched; });
       const blanks = rows.filter(isBlankRow);
-      if(!blanks.length) return [];
       const chk = checkReady(reportDate);
+      if(!chk.ready && !blanks.length)
+        return rows.length ? [`${chk.reason}，無法判斷 NewA 班別（請到③專員名單讀取該日班表後重新產出）`] : [];
       if(!chk.ready)
-        return [`有 ${blanks.length} 位專員整列無資料，但${chk.reason}，未補上班表狀態（請到③專員名單讀取該日班表後重新產出）`];
-      const miss = [];
-      blanks.forEach(r=>{
+        return [`有 ${blanks.length} 位專員整列無資料，但${chk.reason}，未補上班表狀態，也無法判斷 NewA 班別（請到③專員名單讀取該日班表後重新產出）`];
+      const miss = [], blankSet = new Set(blanks);
+      rows.forEach(r=>{
         const rec = lookup(r.name, r.email);
-        if(rec && rec.status) r._sched = {status:rec.status, cls:classify(rec.status)};
+        const status = rec ? rec.status : '';
+        const isNew = NEW_SHIFT_RE.test(status);
+        if(!isNew && !blankSet.has(r)) return;
+        if(status) r._sched = {status, cls:classify(status), why: isNew ? 'new' : 'blank'};
         else miss.push(r.name);
       });
       return miss.length ? [`整列無資料、班表也查不到狀態（維持 -）：${miss.join('、')}`] : [];
     },
     // 每一個資料格都改成班表狀態文字（不合併儲存格）
     cellHtml(f, blkClass){
-      return `<td class="${blkClass} sched-fill ${f.cls}" title="整列無資料，已補上班表狀態">${esc(f.status)}</td>`;
+      return `<td class="${blkClass} sched-fill ${f.cls}" title="${f.why === 'new' ? '班表為 NewA 班別，整列改填班表狀態' : '整列無資料，已補上班表狀態'}">${esc(f.status)}</td>`;
     }
   };
 
